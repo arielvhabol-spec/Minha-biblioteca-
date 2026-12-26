@@ -1,5 +1,6 @@
 // Busca em Open Library e Google Books. Só devolve o que as fontes informam; o que falta fica vazio.
-import { semAcento } from './logica.js';
+import { semAcento, trechos } from './logica.js';
+import { sugerirGenero, tipoDoGenero } from './genero.js';
 const OL = 'https://openlibrary.org', GB = 'https://www.googleapis.com/books/v1/volumes';
 
 // O Open Library derruba conexões simultâneas: as consultas a ele vão uma de cada vez.
@@ -26,6 +27,7 @@ async function pedir(url, ms) {
 
 // Gêneros reconhecidos nas categorias das fontes (tradução direta; sem correspondência = vazio).
 const GENEROS = [
+  [/true crime|crimes reais|criminal psychology|forensic psychiatr|murderers/, 'Crime real'],
   [/science fiction|ficcao cientifica/, 'Ficção científica'], [/fantasy|fantasia/, 'Fantasia'],
   [/historical fiction|fiction,? historical|romance historico/, 'Romance histórico'],
   [/detective|mystery|crime fiction|misterio|policial/, 'Mistério e policial'],
@@ -41,7 +43,7 @@ const GENEROS = [
   [/\bhistory\b(?!.*criticism)|^historia$/, 'História'], [/\bscience\b|^ciencia/, 'Ciência'],
 ];
 // Em ficção, estes assuntos são temas da história, não o gênero do livro.
-const SO_NAO_FICCAO = new Set(['Biografia e memórias', 'Autoajuda', 'Negócios e economia', 'Psicologia', 'Filosofia', 'Religião e espiritualidade', 'Política', 'Culinária', 'Viagem', 'História', 'Ciência']);
+const SO_NAO_FICCAO = new Set(['Crime real', 'Biografia e memórias', 'Autoajuda', 'Negócios e economia', 'Psicologia', 'Filosofia', 'Religião e espiritualidade', 'Política', 'Culinária', 'Viagem', 'História', 'Ciência']);
 export const LISTA_GENEROS = [...new Set([...GENEROS.map((g) => g[1]), 'Crônicas', 'Clássico', 'Arte', 'Direito', 'Educação', 'Saúde'])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
 export function classificar(assuntos = []) {
@@ -50,7 +52,52 @@ export function classificar(assuntos = []) {
   const fic = s.some((x) => !/non-?fiction|nao[- ]ficcao|criticism|history and/.test(x) && /\bfiction\b|^ficcao\b|\bnovela?\b/.test(x));
   const tipo = fic && !nao ? 'ficcao' : nao && !fic ? 'nao-ficcao' : '';
   const possiveis = GENEROS.filter(([, g]) => tipo !== 'ficcao' || !SO_NAO_FICCAO.has(g));
-  return { tipo, genero: (possiveis.find(([re]) => s.some((x) => re.test(x))) || [])[1] || '' };
+  const votos = {};
+  for (const x of new Set(s)) for (const g of new Set(possiveis.filter(([re]) => re.test(x)).map((p) => p[1]))) votos[g] = (votos[g] || 0) + 1;
+  return { tipo, votos, genero: (possiveis.find(([re]) => s.some((x) => re.test(x))) || [])[1] || '' };
+}
+/** Junta categorias e sinopse. generoSugerido = o gênero foi deduzido, não informado pela fonte. */
+export function definirGenero(titulo, sinopse, assuntos) {
+  const c = classificar(assuntos);
+  const genero = sugerirGenero(titulo, sinopse, c.tipo, c.votos) || c.genero;
+  return { genero, tipo: c.tipo || tipoDoGenero(genero), generoSugerido: !!genero && !c.votos[genero] };
+}
+const parecido = (a, b) => { const n = (x) => semAcento(x).split(/[:(]/)[0].trim(); return n(a) !== '' && n(a) === n(b); };
+const mesmoAutor = (a, b) => { const x = palavras(a), y = palavras(b); return !x.length || !y.length || x.some((p) => p.length > 2 && y.includes(p)); };
+const mesmoLivro = (a, b) => (a.obra && a.obra === b.obra) || (parecido(a.titulo, b.titulo) && mesmoAutor(a.autor, b.autor));
+const emPortugues = (e) => !e.idioma || e.idioma === 'por';
+/** Lista de capítulos de outra edição do mesmo livro, no mesmo idioma. */
+function capitulosDeOutra(ed, outras) {
+  const o = outras.find((x) => x.olEdicao && sumario(x.olEdicao).length > 1 && mesmoLivro(ed, x) && (ed.idioma ? x.idioma === ed.idioma : emPortugues(x)));
+  return o ? { capitulos: sumario(o.olEdicao), capitulosDe: [o.editora, o.ano].filter(Boolean).join(', ') || 'sem editora informada' } : null;
+}
+/** Para livros cadastrados à mão ou antigos: procura o que falta. Só aceita resultados com o mesmo título e autor. */
+export async function completar(l, chaveGoogle) {
+  const ed = { titulo: l.titulo, autor: l.autor, idioma: l.idioma }, r = { sinopse: '', assuntos: [], falhou: false };
+  const [g, o] = await Promise.allSettled([
+    chaveGoogle ? volumesGoogle(l.titulo, l.autor, chaveGoogle) : [],
+    (async () => {
+      const b = await obrasOL(l.titulo, l.autor), achadas = [];
+      if (b.incompleta) r.falhou = true;
+      for (const obra of b.obras.slice(0, 2)) {
+        const es = (await edicoesOL(obra)).filter((e) => mesmoLivro(ed, e));
+        if (es.length || (parecido(obra.title, l.titulo) && mesmoAutor((obra.author_name || []).join(' '), l.autor))) achadas.push([obra, es]);
+      }
+      return achadas;
+    })(),
+  ]);
+  if (g.status === 'rejected' || o.status === 'rejected') r.falhou = true;
+  const vols = (g.value || []).filter((v) => mesmoLivro(ed, v)).sort((a, b) => emPortugues(b) - emPortugues(a));
+  r.sinopse = vols.find((v) => v.sinopse && emPortugues(v))?.sinopse || '';
+  r.assuntos.push(...vols.flatMap((v) => v.assuntos));
+  let reserva = vols.find((v) => v.sinopse)?.sinopse || '';
+  for (const [obra, es] of o.value || []) {
+    const w = await json(`${OL}${obra.key}.json`, 10000).catch(() => { r.falhou = true; return null; });
+    if (w) { reserva ||= limparTexto(valor(w.description)); r.assuntos.push(...(w.subjects || [])); }
+    if (!r.capitulos) Object.assign(r, capitulosDeOutra(ed, es));
+  }
+  r.sinopse ||= reserva;
+  return r;
 }
 
 const valor = (d) => (typeof d === 'string' ? d : d?.value || '');
@@ -143,7 +190,7 @@ export function ordenarEdicoes(lista, titulo) {
 
 /** Completa a edição escolhida com sinopse, gênero e capítulos, quando alguma fonte tiver. */
 export async function detalhar(ed, { chaveGoogle, irmas = [] } = {}) {
-  const r = { ...ed, sinopse: ed.sinopse || '', capitulos: [], sugestaoCapitulos: null };
+  const r = { ...ed, sinopse: ed.sinopse || '', capitulos: [], capitulosDe: '' };
   let e = ed.olEdicao, obra = ed.obra, assuntos = [...(ed.assuntos || [])];
   if (!e && ed.isbn) { e = await json(`${OL}/isbn/${encodeURIComponent(ed.isbn)}.json`, 8000).catch(() => null); obra = e?.works?.[0]?.key; }
   if (e) {
@@ -160,17 +207,20 @@ export async function detalhar(ed, { chaveGoogle, irmas = [] } = {}) {
     const g = (await volumesGoogle('', '', chaveGoogle, ed.isbn).catch(() => []))[0];
     if (g) { r.sinopse ||= g.sinopse; r.paginas ||= g.paginas; r.capaUrl ||= g.capaUrl; r.editora ||= g.editora; assuntos.push(...g.assuntos); }
   }
-  if (!r.capitulos.length && ed.obra) {
-    const outra = irmas.find((x) => x.obra === ed.obra && x.idioma === ed.idioma && sumario(x.olEdicao).length > 1);
-    if (outra) r.sugestaoCapitulos = { de: [outra.editora, outra.ano].filter(Boolean).join(', '), capitulos: sumario(outra.olEdicao) };
-  }
-  Object.assign(r, classificar(assuntos));
+  if (!r.capitulos.length) Object.assign(r, capitulosDeOutra(ed, irmas));
+  const iguais = irmas.filter((x) => mesmoLivro(ed, x));
+  r.sinopse ||= iguais.find((x) => x.sinopse && emPortugues(x))?.sinopse || '';
+  assuntos.push(...iguais.flatMap((x) => x.assuntos || []));
+  if (!r.capitulos.length) r.capitulos = trechos(r.paginas);
+  Object.assign(r, definirGenero(r.titulo, r.sinopse, assuntos));
   delete r.olEdicao; delete r.assuntos;
   return r;
 }
 export function sumario(e) {
-  return (e?.table_of_contents || []).map((i) => (typeof i === 'string' ? i : [i.label, i.title || i.value].filter(Boolean).join(' – ')).trim())
-    .filter(Boolean).map((t) => ({ t, ok: false }));
+  const itens = (e?.table_of_contents || []).map((i) => (typeof i === 'string' ? i : [i.label, i.title || i.value].filter(Boolean).join(' – ')).trim())
+    .filter(Boolean);
+  // Há cadastros com a sinopse no lugar do sumário: não são capítulos.
+  return itens.length < 2 || itens.some((t) => t.length > 150) ? [] : itens.map((t) => ({ t, ok: false }));
 }
 
 // ---------- capas ----------

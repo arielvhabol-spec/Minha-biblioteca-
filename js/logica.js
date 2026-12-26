@@ -141,6 +141,7 @@ export function registrarPagina(l, pagina, hoje, rit = null) {
   const antes = l.pagina;
   l.pagina = Math.max(0, l.paginas ? Math.min(pagina, l.paginas) : pagina);
   l.registros[hoje] = l.pagina;
+  marcarTrechos(l);
   const c = cronograma(l, hoje, rit);
   const atingiu = c && !c.falta ? l.pagina >= c.alvo && l.pagina > c.base : l.pagina > antes;
   if (atingiu) l.checks[hoje] ||= { auto: true };
@@ -153,13 +154,14 @@ export function alternarCheck(l, hoje, rit = null) {
   const c = l.checks[hoje];
   if (c) {
     delete l.checks[hoje];
-    if (Number.isFinite(c.antes) && l.pagina === c.depois) { l.pagina = c.antes; l.registros[hoje] = c.antes; }
+    if (Number.isFinite(c.antes) && l.pagina === c.depois) { l.pagina = c.antes; l.registros[hoje] = c.antes; marcarTrechos(l); }
     return false;
   }
   const cr = cronograma(l, hoje, rit);
   const antes = l.pagina;
   if (cr && !cr.falta) { l.pagina = Math.max(l.pagina, cr.alvo); }
   l.registros[hoje] = l.pagina;
+  marcarTrechos(l);
   l.checks[hoje] = { antes, depois: l.pagina };
   return true;
 }
@@ -172,6 +174,20 @@ export function capitulosDoTexto(texto, antigos = []) {
     const i = livres.findIndex((c) => c.t === t);
     return { t, ok: i >= 0 ? livres.splice(i, 1)[0].ok : false };
   });
+}
+
+/** Sem lista de capítulos conhecida, divide o livro em trechos de páginas (não são os capítulos reais). */
+export function trechos(paginas) {
+  if (!(paginas > 0)) return [];
+  const n = Math.min(paginas, Math.max(1, Math.min(40, Math.round(paginas / 25))));
+  return Array.from({ length: n }, (_, i) => ({ t: `Trecho ${i + 1} (pág. ${Math.floor((i * paginas) / n) + 1} a ${Math.floor(((i + 1) * paginas) / n)})`, ok: false }));
+}
+const fimDoTrecho = (t) => Number((/^Trecho \d+ \(pág\. \d+ a (\d+)\)$/.exec(t) || [])[1]) || 0;
+export const soTrechos = (l) => l.capitulos.length > 0 && l.capitulos.every((c) => fimDoTrecho(c.t));
+/** Trechos se marcam sozinhos conforme a página; capítulos de verdade nunca são alterados. */
+export function marcarTrechos(l) {
+  for (const c of l.capitulos) { const f = fimDoTrecho(c.t); if (f) c.ok = l.pagina >= f; }
+  return l;
 }
 
 // ---------- biblioteca ----------

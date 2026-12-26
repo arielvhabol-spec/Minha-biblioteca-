@@ -1,8 +1,8 @@
 // Faz o app abrir sem internet. Ao mudar qualquer arquivo do app, aumente a VERSAO.
 // Este arquivo só mexe nos arquivos do app: os livros ficam no IndexedDB e nunca são tocados aqui.
-const VERSAO = '1.0.1';
+const VERSAO = '1.1.0';
 const APP = `minha-biblioteca-app-${VERSAO}`, CAPAS = 'minha-biblioteca-capas';
-const ARQUIVOS = ['./', './index.html', './manifest.webmanifest', './css/estilo.css', './js/app.js', './js/tema.js', './js/logica.js', './js/db.js', './js/busca.js',
+const ARQUIVOS = ['./', './index.html', './manifest.webmanifest', './css/estilo.css', './js/app.js', './js/tema.js', './js/logica.js', './js/db.js', './js/busca.js', './js/genero.js',
   './icones/icone-180.png', './icones/icone-192.png', './icones/icone-512.png'];
 
 self.addEventListener('install', (e) => {

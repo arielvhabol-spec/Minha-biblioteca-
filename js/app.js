@@ -126,7 +126,7 @@ function telaLivro(id) {
 }
 const excluir = (l) => `<section><button class="btn perigo cheio" data-acao="excluir" data-id="${l.id}">Excluir livro</button></section>`;
 function infoLivro(l) {
-  const d = [['Tipo', TIPOS[l.tipo]], ['Gênero', l.genero], ['Páginas', l.paginas || ''], ['ISBN', l.isbn]].filter(([, v]) => v);
+  const d = [['Tipo', TIPOS[l.tipo]], [l.generoSugerido ? 'Gênero (sugerido)' : 'Gênero', l.genero], ['Páginas', l.paginas || ''], ['ISBN', l.isbn]].filter(([, v]) => v);
   return `<section class="pilha">${l.sinopse ? `<h2>Sinopse</h2><p class="sinopse curta" id="sinopse">${esc(l.sinopse)}</p>${l.sinopse.length > 280 ? '<button class="link" data-acao="sinopse">Ler sinopse completa</button>' : ''}` : ''}
     ${d.length ? `<dl class="dados cartao">${d.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}</section>`;
 }
@@ -162,10 +162,11 @@ function blocoSemana(l) {
   const h = hoje();
   return `<section><h2>Últimos 7 dias</h2><div class="cartao semana">${[6, 5, 4, 3, 2, 1, 0].map((n) => { const d = L.somaDias(h, -n), s = !!l.checks[d]; return `<div>${L.dataBR(d, { weekday: 'short' }).replace('.', '')}<i class="${s ? 'sim' : ''}" role="img" aria-label="${s ? 'Leu' : 'Não marcado'}">${ic('ok')}</i></div>`; }).join('')}</div></section>`;
 }
+const notaCapitulos = (l) => { const t = L.soTrechos(l) ? 'Não encontrei a lista de capítulos deste livro, então dividi as páginas em trechos. Eles se marcam sozinhos conforme você avança.' : l.capitulosDe && l.capitulos?.length ? `Capítulos da edição ${l.capitulosDe}. Podem ter pequenas diferenças da sua.` : ''; return t ? `<p class="fraco pequeno" style="padding:4px 0 8px">${esc(t)}</p>` : ''; };
 function blocoCapitulos(l) {
   const n = l.capitulos.filter((c) => c.ok).length;
-  return `<section><div class="linha entre"><h2>Capítulos</h2>${l.capitulos.length ? `<span class="fraco num">${n} de ${l.capitulos.length}</span>` : ''}</div><div class="cartao" style="margin-top:12px">
-    ${l.capitulos.length ? `<ul class="lista">${l.capitulos.map((c, i) => `<li><button class="item" data-acao="capitulo" data-id="${l.id}" data-n="${i}" aria-pressed="${c.ok}"><span class="quadro">${ic('ok')}</span><span class="cresce">${esc(c.t)}</span></button></li>`).join('')}</ul>` : '<p class="fraco">A lista de capítulos deste livro ainda está vazia.</p>'}
+  return `<section><div class="linha entre"><h2>${L.soTrechos(l) ? 'Trechos' : 'Capítulos'}</h2>${l.capitulos.length ? `<span class="fraco num">${n} de ${l.capitulos.length}</span>` : ''}</div><div class="cartao" style="margin-top:12px">
+    ${notaCapitulos(l)}${l.capitulos.length ? `<ul class="lista">${l.capitulos.map((c, i) => `<li><button class="item" data-acao="capitulo" data-id="${l.id}" data-n="${i}" aria-pressed="${c.ok}"><span class="quadro">${ic('ok')}</span><span class="cresce">${esc(c.t)}</span></button></li>`).join('')}</ul>` : '<p class="fraco">A lista de capítulos deste livro ainda está vazia.</p>'}
     <button class="btn cheio" style="margin-top:12px" data-acao="editar-capitulos" data-id="${l.id}">${l.capitulos.length ? 'Editar capítulos' : 'Adicionar capítulos'}</button></div></section>`;
 }
 
@@ -265,7 +266,6 @@ let capaForm = {};
 function telaForm(l, novo) {
   capaForm = { capa: l.capa || '', capaUrl: l.capaUrl || '' };
   const c = (n, t, a = '') => `<div><label for="i-${n}">${t}</label><input id="i-${n}" name="${n}" value="${esc(l[n] || '')}" autocomplete="off" ${a}></div>`;
-  const sug = l.sugestaoCapitulos;
   return `${topoVoltar('', novo ? 'adicionar' : `livro/${l.id}`)}<h1 style="margin-bottom:20px">${novo ? 'Novo livro' : 'Editar livro'}</h1>
   <form class="pilha" data-form="livro" data-id="${novo ? '' : l.id}" novalidate>
     ${novo && l.fonte ? `<p class="fraco pequeno">Dados de ${esc(l.fonte)}. O que a fonte não informou ficou em branco; confira e complete.</p>` : ''}
@@ -274,10 +274,10 @@ function telaForm(l, novo) {
     <div class="dois">${c('editora', 'Editora')}${c('ano', 'Ano', 'inputmode="numeric" maxlength="4"')}</div>
     <div class="dois">${c('paginas', 'Páginas', 'inputmode="numeric"')}${c('isbn', 'ISBN', 'inputmode="text"')}</div>
     <div><label for="i-tipo">Tipo</label><select id="i-tipo" name="tipo">${[['', 'Não informado'], ...Object.entries(TIPOS)].map(([v, t]) => `<option value="${v}" ${l.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-    ${c('genero', 'Gênero', 'list="generos" placeholder="Escreva ou escolha"')}<datalist id="generos">${B.LISTA_GENEROS.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+    ${c('genero', 'Gênero', 'list="generos" placeholder="Escreva ou escolha"')}<datalist id="generos">${B.LISTA_GENEROS.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>${l.generoSugerido ? '<p class="fraco pequeno">Gênero sugerido pela sinopse. Mude se não concordar.</p>' : ''}
     <div><label for="i-sinopse">Sinopse</label><textarea id="i-sinopse" name="sinopse" rows="6">${esc(l.sinopse)}</textarea></div>
     <div><label for="i-cap">Capítulos (um por linha)</label><textarea id="i-cap" name="capitulos" rows="5">${esc((l.capitulos || []).map((x) => x.t).join('\n'))}</textarea>
-      ${sug ? `<p class="pequeno" style="margin:8px 0">Esta edição não traz os capítulos, mas outra traz (${esc(sug.de || 'sem editora informada')}). Pode haver diferenças.</p><button type="button" class="btn cheio" data-acao="usar-sugestao">Usar os ${sug.capitulos.length} capítulos da outra edição</button>` : ''}</div>
+${notaCapitulos({ capitulos: [], ...l })}</div>
     ${novo ? `<div><span class="rotulo">Onde colocar?</span><div class="segmento" id="destino">${[['lendo', 'Vou ler agora'], ['fila', 'Quero ler'], ['lido', 'Já li']].map(([v, t], i) => `<button type="button" data-acao="destino" data-v="${v}" aria-pressed="${!i}">${t}</button>`).join('')}</div></div>` : ''}
     <button class="btn principal cheio" type="submit">${novo ? 'Salvar livro' : 'Salvar alterações'}</button></form>`;
 }
@@ -290,17 +290,52 @@ async function enviarLivro(f) {
   if (!id && livros.some((l) => L.semAcento(l.titulo) === L.semAcento(d.titulo) && L.semAcento(l.autor) === L.semAcento(d.autor))
     && !(await perguntar('Livro repetido', 'Já existe um livro com este título e autor.', [['Adicionar mesmo assim', true, 'principal']]))) return;
   const status = id ? l0.status : $('#destino [aria-pressed=true]').dataset.v;
-  const l = L.normalizar({ ...(l0 || {}), ...(id ? {} : { status, fonte: rascunho?.fonte, idioma: rascunho?.idioma, inicio: status === 'lendo' ? hoje() : '', termino: '' }),
+  const l = L.normalizar({ ...(l0 || {}), ...(id ? {} : { status, fonte: rascunho?.fonte, idioma: rascunho?.idioma, capitulosDe: rascunho?.capitulosDe, generoSugerido: rascunho?.generoSugerido, autoFeito: !!rascunho?.fonte && !rascunho.falhou, inicio: status === 'lendo' ? hoje() : '', termino: '' }),
     ...d, paginas: pags, ...(l0?.status === 'lido' ? { pagina: pags } : {}), ...capaForm, capitulos: L.capitulosDoTexto(d.capitulos, l0?.capitulos) });
   if (status === 'lido' && !id) l.pagina = l.paginas;
+  const antes = l0 || rascunho || {};
+  if (l.genero !== (antes.genero || '')) l.generoSugerido = false;
+  if (l0 && l0.paginas !== l.paginas && L.soTrechos(l)) l.capitulos = L.trechos(l.paginas);
+  L.marcarTrechos(l);
   if (l0) Object.assign(l0, l);
   const alvo = l0 || l;
   if (!(await salvar(alvo))) return;
   rascunho = null; aviso(id ? 'Alterações salvas.' : 'Livro adicionado.');
   ir(`livro/${alvo.id}`, true);
   if (!id && status === 'lendo') folhaPlano(alvo);
-  guardarCapa(alvo);
+  guardarCapa(alvo); completarSozinho(alvo);
 }
+/** Preenche só o que está em branco (gênero, tipo, sinopse, capítulos). Uma vez por livro; o que a pessoa apagar depois não volta. */
+const completando = new Set();
+async function completarSozinho(l) {
+  if (completando.has(l.id)) return;
+  const querCap = () => l.status !== 'lido' && !l.capitulos.length && !l.autoCapitulos;
+  if (l.autoFeito && !(querCap() && l.paginas)) return;
+  completando.add(l.id);
+  try {
+    let r = null;
+    if (!l.autoFeito && (!l.genero || !l.tipo || !l.sinopse || querCap()) && navigator.onLine) r = await B.completar(l, cfg.chaveGoogle).catch(() => null);
+    if (achar(l.id) !== l) return;
+    let mudou = false;
+    const por = (k, v) => { if (!l[k] && v) { l[k] = v; mudou = true; return true; } return false; };
+    if (!l.autoFeito) {
+      if (r) por('sinopse', r.sinopse);
+      const g = B.definirGenero(l.titulo, l.sinopse, r?.assuntos || []);
+      const servem = !l.tipo || !g.tipo || l.tipo === g.tipo;
+      if (servem && por('genero', g.genero)) l.generoSugerido = g.generoSugerido;
+      if (l.genero === g.genero) por('tipo', g.tipo);
+      if (r && !r.falhou) { l.autoFeito = true; mudou = true; } // com falha ou offline, tenta de novo na próxima abertura
+    }
+    if (querCap() && (l.autoFeito || r?.capitulos)) {
+      if (r?.capitulos) { l.capitulos = r.capitulos; l.capitulosDe = r.capitulosDe; } else l.capitulos = L.trechos(l.paginas);
+      if (l.capitulos.length) { l.autoCapitulos = true; L.marcarTrechos(l); mudou = true; }
+    }
+    if (!mudou) return;
+    await salvar(l);
+    if (rota[0] === 'livro' && rota[1] === l.id && document.activeElement?.id !== 'coment') desenhar();
+  } finally { completando.delete(l.id); }
+}
+async function completarTodos() { for (const l of [...livros]) await completarSozinho(l); }
 /** Copia a capa da internet para o banco; se o site não permitir, guarda no cache de imagens. */
 async function guardarCapa(l) {
   if (!l.capaUrl || l.capa || !navigator.onLine) return;
@@ -487,12 +522,11 @@ const acoes = {
   async escolher(d, b) {
     const ed = busca.edicoes[d.n]; if (!ed || b.disabled) return;
     document.querySelectorAll('.edicao').forEach((x) => { x.disabled = true; }); $('h3', b).textContent = 'Buscando sinopse e capítulos…';
-    const vez = busca.vez, r = await B.detalhar(ed, { chaveGoogle: cfg.chaveGoogle, irmas: busca.edicoes.filter((x) => x.olEdicao) }).catch(() => ({ ...ed, capitulos: [], sinopse: ed.sinopse || '', tipo: '' }));
+    const vez = busca.vez, r = await B.detalhar(ed, { chaveGoogle: cfg.chaveGoogle, irmas: busca.edicoes.filter((x) => x.olEdicao) }).catch(() => ({ ...ed, capitulos: [], sinopse: ed.sinopse || '', tipo: '', falhou: true }));
     if (vez !== busca.vez || rota[0] !== 'adicionar') return pintarBusca();
     rascunho = r; ir('novo');
   },
   destino(d, b) { b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
-  'usar-sugestao'(d, b) { $('#i-cap').value = rascunho.sugestaoCapitulos.capitulos.map((c) => c.t).join('\n'); b.disabled = true; b.textContent = 'Capítulos incluídos'; },
   'tirar-capa'() { capaForm = { capa: '', capaUrl: '' }; $('#previa').innerHTML = capa({ titulo: $('#i-titulo').value }, 'grande'); },
   backup: fazerBackup,
   async 'desfazer-restauracao'() {
@@ -517,7 +551,7 @@ const formularios = {
     if (l.paginas && p > l.paginas) return erroEm(f, `Este livro tem ${l.paginas} páginas. Se o total estiver errado, corrija em Editar.`);
     L.registrarPagina(l, p, hoje(), rit(l)); fecharFolha(); await depoisDaPagina(l);
   },
-  async plano(f) { const { erro, l, n } = planoDoForm(f); if (erro) return erroEm(f, erro); Object.assign(l, n); await salvar(l); fecharFolha(); desenhar(); },
+  async plano(f) { const { erro, l, n } = planoDoForm(f); if (erro) return erroEm(f, erro); Object.assign(l, n); await salvar(l); fecharFolha(); desenhar(); completarSozinho(l); },
   async ritmo(f, d) {
     const l = achar(f.dataset.id), p = decimal(d.paginas), m = decimal(d.minutos);
     if (!(p > 0 && m > 0)) return erroEm(f, 'Preencha as páginas e os minutos com números maiores que zero.');
@@ -534,7 +568,7 @@ const formularios = {
     l.sessoes.push({ data: hoje(), seg, paginas: p - timer.pagina });
     L.registrarPagina(l, p, hoje(), rit(l)); await salvarTimer(null); fecharFolha(); aviso('Leitura registrada.'); await depoisDaPagina(l);
   },
-  async capitulos(f, d) { const l = achar(f.dataset.id); l.capitulos = L.capitulosDoTexto(d.t, l.capitulos); await salvar(l); fecharFolha(); desenhar(); },
+  async capitulos(f, d) { const l = achar(f.dataset.id); l.capitulos = L.capitulosDoTexto(d.t, l.capitulos); l.autoCapitulos = true; l.capitulosDe = ''; await salvar(l); fecharFolha(); desenhar(); },
   async chave(f, d) { await salvarCfg('chaveGoogle', d.chave.trim()); aviso(d.chave.trim() ? 'Chave salva. O Google Books entra na próxima busca.' : 'Chave removida.'); },
 };
 
@@ -624,7 +658,7 @@ try {
   const [ls, c, t] = await Promise.all([DB.lerLivros(), DB.lerMeta('cfg'), DB.lerMeta('timer')]);
   livros = ls.map(L.normalizar); cfg = c || {}; try { cfg.tema = localStorage.getItem('minha-biblioteca-tema') || cfg.tema; } catch { /* usa o do banco */ } timer = t && achar(t.livro) ? t : null;
   aplicarTema(); if (rota[0] !== 'livro' && !location.hash) history.replaceState(null, '', '#/leitura');
-  navegar(); recuperarCapas();
+  navegar(); recuperarCapas().then(completarTodos);
   navigator.storage?.persist?.().catch(() => {});
 } catch (e) {
   console.error(e);

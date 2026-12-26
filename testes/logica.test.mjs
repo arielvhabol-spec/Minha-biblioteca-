@@ -93,8 +93,27 @@ test('livro certo vem antes de obras famosas sem relação', () => {
   const n = (t, a, e) => B.pontuarObra({ title: t, author_name: [a], edition_count: e }, 'Mind of a murderer', 'Richard Taylor');
   a.ok(n('Mind of a Murderer', 'Richard Taylor', 1) > n('Hamlet', 'William Shakespeare', 2500));
 });
+test('gênero pela sinopse e pelas categorias', () => {
+  const g = (t, s, c = []) => B.definirGenero(t, s, c);
+  a.deepEqual(g('A mente do assassino', 'O psiquiatra forense Richard Taylor trabalhou em mais de cem casos reais de assassinato.'), { genero: 'Crime real', tipo: 'nao-ficcao', generoSugerido: true });
+  a.equal(g('X', 'O detetive Poirot investiga um assassinato e todos são suspeitos.').genero, 'Mistério e policial');
+  a.equal(g('X', 'Um bruxo parte em busca do dragão que ameaça o reino.').genero, 'Fantasia');
+  a.deepEqual(g('X', ''), { genero: '', tipo: '', generoSugerido: false });
+  a.equal(g('X', '', ['Fiction', 'Fantasy']).generoSugerido, false);
+  a.equal(g('X', 'O historiador fala de psicologia e filosofia para todos.', ['Fiction']).tipo, 'ficcao');
+});
+test('sumário recusa sinopse no lugar de capítulos', () => {
+  a.equal(B.sumario({ table_of_contents: [{ title: 'x'.repeat(300) }, { title: 'b' }] }).length, 0);
+  a.equal(B.sumario({ table_of_contents: [{ label: 'I', title: 'A' }, 'B'] }).length, 2); a.equal(B.sumario({}).length, 0);
+});
+test('trechos cobrem o livro e se marcam sozinhos', () => {
+  for (const p of [1, 10, 199, 368, 1500]) { const t = L.trechos(p); a.match(t[0].t, /pág\. 1 a/); a.ok(t.at(-1).t.endsWith(`a ${p})`)); }
+  a.deepEqual(L.trechos(0), []);
+  const l = porData({ capitulos: [...L.trechos(300), { t: 'Epílogo' }] }); L.registrarPagina(l, 60, H);
+  a.equal(l.capitulos.filter((c) => c.ok).length, 2); a.equal(l.capitulos.at(-1).ok, false); a.equal(L.soTrechos(l), false);
+});
 test('classificação não inventa', () => {
-  a.deepEqual(B.classificar([]), { tipo: '', genero: '' }); a.equal(B.classificar(['Fiction', 'Fantasy']).genero, 'Fantasia');
+  a.deepEqual(B.classificar([]), { tipo: '', votos: {}, genero: '' }); a.equal(B.classificar(['Fiction', 'Fantasy']).genero, 'Fantasia');
   a.equal(B.classificar(['Nonfiction']).tipo, 'nao-ficcao'); a.equal(B.classificar(['Rio de Janeiro']).tipo, '');
   a.equal(B.limparTexto('<p>Oi&nbsp;<b>eu</b></p>'), 'Oi eu');
 });

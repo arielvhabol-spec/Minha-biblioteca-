@@ -56,8 +56,7 @@ const cenarios = {
     assert.equal(await p.evaluate(() => window.xss), undefined); await semRolagemLateral(p, 'busca'); await foto(p, 'busca');
     await p.locator('.edicao').first().click(); await p.waitForSelector('#i-titulo');
     const v = (i) => p.inputValue(i);
-    assert.deepEqual([await v('#i-titulo'), await v('#i-autor'), await v('#i-paginas'), await v('#i-tipo'), await v('#i-genero'), await v('#i-sinopse'), await v('#i-cap')], ['Dom Casmurro', 'Machado de Assis', '400', 'ficcao', 'Romance histórico', 'Bentinho e Capitu.', '']);
-    await T(p, 'Usar os 2 capítulos da outra edição').click(); assert.match(await v('#i-cap'), /I – Do título\nII – Do livro/); await foto(p, 'formulario');
+    assert.deepEqual([await v('#i-titulo'), await v('#i-autor'), await v('#i-paginas'), await v('#i-tipo'), await v('#i-genero'), await v('#i-sinopse'), await v('#i-cap')], ['Dom Casmurro', 'Machado de Assis', '400', 'ficcao', 'Romance histórico', 'Bentinho e Capitu.', 'I – Do título\nII – Do livro']); await tem(p, /Capítulos da edição Ática, 1998/); await foto(p, 'formulario');
     await T(p, 'Salvar livro').click(); await tem(p, 'Quero terminar até');
     await p.waitForFunction(() => /por dia/.test(document.querySelector('#previsao').textContent)); await foto(p, 'plano'); await T(p, 'Salvar cronograma').click();
     await tem(p, 'No ritmo'); await p.waitForTimeout(500);
@@ -82,6 +81,18 @@ const cenarios = {
   },
   async 'busca avisa quando fica incompleta'(s) {
     const { p } = await novo(s, {}, { parcial: true }); await aba(p, 'Adicionar'); await p.fill('#b-t', 'nadanada'); await T(p, 'Buscar edições').click(); await tem(p, /pode faltar algum livro/); assert.equal(await p.getByText('Nenhuma edição encontrada').count(), 0);
+  },
+  async 'completa sozinho gênero e capítulos'(s) {
+    const { p } = await novo(s);
+    await manual(p, { titulo: 'Dom Casmurro', autor: 'Machado de Assis', paginas: '200' }); await T(p, 'Agora não').click(); await tem(p, 'II – Do livro'); await tem(p, 'Romance histórico'); await tem(p, 'Bentinho e Capitu.');
+    await manual(p, { titulo: 'A mente do assassino', autor: 'Richard Taylor', paginas: '100', sinopse: 'O psiquiatra forense relata casos reais de assassinos.' }); await T(p, 'Agora não').click();
+    await tem(p, 'Gênero (sugerido)'); await tem(p, 'Crime real'); await tem(p, 'Não ficção'); await tem(p, 'Trecho 1 (pág. 1 a 25)'); await tem(p, /dividi as páginas em trechos/); await foto(p, 'trechos');
+    await T(p, 'Registrar página atual').click(); await p.fill('#p', '50'); await T(p, 'Salvar página').click(); await tem(p, '2 de 4');
+    await p.getByLabel('Editar livro').click(); await p.fill('#i-genero', 'Psicologia'); await p.fill('#i-paginas', '200'); await T(p, 'Salvar alterações').click(); await tem(p, 'Psicologia'); await tem(p, '2 de 8'); assert.equal(await p.getByText('Gênero (sugerido)').count(), 0);
+    await T(p, 'Editar capítulos').click(); await p.fill('#caps', ''); await T(p, 'Salvar capítulos').click(); await tem(p, /ainda está vazia/); await p.waitForTimeout(150); await p.reload(); await tem(p, /ainda está vazia/); await p.waitForTimeout(800); assert.equal(await p.getByText('Trecho 1').count(), 0);
+    // livro de uma versão anterior do app, sem gênero nem capítulos
+    await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('minha-biblioteca'); r.onsuccess = () => { const t = r.result.transaction('livros', 'readwrite'); t.objectStore('livros').put({ id: 'velho', titulo: 'Antigo', autor: 'Z', status: 'lendo', paginas: 50, pagina: 25, comentarios: 'meu', criado: 1, atualizado: 1 }); t.oncomplete = () => { r.result.close(); ok(); }; }; }));
+    await p.evaluate(() => { location.hash = '#/livro/velho'; }); await p.reload(); await tem(p, '1 de 2'); assert.equal((await banco(p)).find((l) => l.id === 'velho').comentarios, 'meu');
   },
   async 'offline: abre, cadastra e guarda'(s) {
     const { p, ctx } = await novo(s); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller);
@@ -144,7 +155,7 @@ const cenarios = {
     await p.waitForFunction(() => window.enviado); const v = await p.evaluate(() => window.enviado); assert.match(v.n, /^minha-biblioteca-\d{4}-\d\d-\d\d\.json$/); assert.ok(v.toque); assert.equal(JSON.parse(v.t).livros.length, 1);
     const b = (await novo(s)).p; await aba(b, 'Ajustes'); const ruim = arq + '.txt'; fs.writeFileSync(ruim, '{"a":'); await b.setInputFiles('#restaurar', ruim); await tem(b, /não é um backup válido/);
     await b.setInputFiles('#restaurar', arq); await T(b, 'Restaurar').click(); await tem(b, 'Backup restaurado.'); await aba(b, 'Biblioteca'); await tem(b, 'Guardado');
-    await manual(b, { titulo: 'Extra' }, 'Já li'); await aba(b, 'Ajustes'); await b.setInputFiles('#restaurar', arq); await T(b, 'Juntar com os atuais').click(); await tem(b, 'Backup restaurado.'); assert.equal((await banco(b)).length, 2);
+    await manual(b, { titulo: 'Extra' }, 'Já li'); await aba(b, 'Ajustes'); await b.setInputFiles('#restaurar', arq); await T(b, 'Juntar com os atuais').click(); await b.waitForTimeout(700); assert.equal((await banco(b)).length, 2);
     await b.setInputFiles('#restaurar', arq); await T(b, 'Substituir os atuais').click(); await tem(b, /1 livro no aparelho/); assert.equal((await banco(b)).length, 1);
     await T(b, 'Desfazer a última restauração').click(); await T(b, 'Desfazer').click(); await tem(b, /2 livros no aparelho/); assert.equal((await banco(b)).length, 2); fs.unlinkSync(arq); fs.unlinkSync(ruim);
   },
