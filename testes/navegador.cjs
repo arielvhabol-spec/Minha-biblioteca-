@@ -10,12 +10,15 @@ function servidor(troca = {}) {
   }).listen(0, () => ok({ url: `http://localhost:${s.address().port}${PASTA}/`, fechar: () => { s.closeAllConnections(); s.close(); } })); });
 }
 const png = fs.readFileSync(path.join(RAIZ, 'icones/icone-192.png'));
-async function simular(ctx, { ol = 200, gb = 429 } = {}) {
+async function simular(ctx, { ol = 200, gb = 429, tropeco = false, parcial = false } = {}) {
+  const vistos = new Set();
   const j = (r, d, s = 200) => r.fulfill({ status: s, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(d) });
   await ctx.route(/openlibrary\.org/, (r) => {
     const u = r.request().url(); if (ol !== 200) return j(r, {}, ol);
+    if (parcial && u.includes('q=')) return r.abort();
+    if (tropeco && !vistos.has(u)) { vistos.add(u); return r.abort(); } // recusa a 1ª tentativa de cada endereço
     if (u.includes('covers.')) return r.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: png });
-    if (u.includes('/search.json')) return j(r, { docs: u.includes('nadanada') ? [] : [{ key: '/works/OL1W', title: 'Dom Casmurro', author_name: ['Machado de Assis'], edition_count: 9 }] });
+    if (u.includes('/search.json')) return j(r, { docs: u.includes('nadanada') ? [{ key: '/works/OL9W', title: 'Puritanos', edition_count: 1 }] : [{ key: '/works/OL1W', title: 'Dom Casmurro', author_name: ['Machado de Assis'], edition_count: 9 }] });
     if (u.includes('/editions.json')) return j(r, { entries: [
       { key: '/books/A', title: 'Dom Casmurro', publishers: ['Penguin'], publish_date: '2016', number_of_pages: 400, covers: [5], languages: [{ key: '/languages/por' }], isbn_13: ['9788582850350'] },
       { key: '/books/B', title: 'Dom Casmurro', publishers: ['Ática'], publish_date: 'May 1998', languages: [{ key: '/languages/por' }], table_of_contents: [{ label: 'I', title: 'Do título' }, { label: 'II', title: 'Do livro' }] },
@@ -74,6 +77,12 @@ const cenarios = {
     await p.waitForFunction(() => document.querySelector('.capa img')?.naturalWidth > 0); await ctx.setOffline(false);
     const b = await novo(s, {}, { ol: 500, gb: 500 }); await aba(b.p, 'Adicionar'); await b.p.fill('#b-t', 'dom'); await T(b.p, 'Buscar edições').click(); await tem(b.p, /não responderam/);
   },
+  async 'busca insiste quando a fonte recusa'(s) {
+    const { p } = await novo(s, {}, { tropeco: true }); await aba(p, 'Adicionar'); await p.fill('#b-t', 'dom casmurro'); await T(p, 'Buscar edições').click(); await tem(p, /Penguin, 2016/); assert.equal(await p.locator('#resultados .erro').count(), 0);
+  },
+  async 'busca avisa quando fica incompleta'(s) {
+    const { p } = await novo(s, {}, { parcial: true }); await aba(p, 'Adicionar'); await p.fill('#b-t', 'nadanada'); await T(p, 'Buscar edições').click(); await tem(p, /pode faltar algum livro/); assert.equal(await p.getByText('Nenhuma edição encontrada').count(), 0);
+  },
   async 'offline: abre, cadastra e guarda'(s) {
     const { p, ctx } = await novo(s); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller);
     await ctx.setOffline(true); await p.reload(); await p.waitForSelector('h1');
@@ -92,7 +101,7 @@ const cenarios = {
     await pag('999'); await tem(p, /tem 300 páginas/); await p.fill('#p', 'abc'); await T(p, 'Salvar página').click(); await tem(p, 'Digite o número da página.'); await p.fill('#p', '10'); await T(p, 'Salvar página').click();
     await tem(p, 'Página 10 de 300');
     await p.clock.setFixedTime(new Date('2026-03-03T10:00:00-03:00')); await p.reload(); await tem(p, '50 páginas de atraso'); await tem(p, 'Recalculado: a meta começou em 30 páginas por dia.'); await tem(p, 'Hoje: ler até a página 47'); await foto(p, 'atraso');
-    await pag('120'); await p.clock.setFixedTime(new Date('2026-03-04T10:00:00-03:00')); await p.reload(); await tem(p, '30 páginas de vantagem'); await tem(p, 'Hoje: ler até a página 146');
+    await pag('120'); await tem(p, 'Página 120 de 300'); await p.waitForTimeout(150); await p.clock.setFixedTime(new Date('2026-03-04T10:00:00-03:00')); await p.reload(); await tem(p, '30 páginas de vantagem'); await tem(p, 'Hoje: ler até a página 146');
     await p.locator('.item', { hasText: 'Um' }).click(); await tem(p, '1 de 2');
     await T(p, 'Editar capítulos').click(); await p.fill('#qtd', '3'); await T(p, 'Criar numerados').click(); await T(p, 'Salvar capítulos').click(); await tem(p, '1 de 5');
     await T(p, 'Ver todos os 6 dias').click(); await tem(p, 'Próximos dias'); await p.getByLabel('Fechar').click();

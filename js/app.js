@@ -220,13 +220,13 @@ function telaAdicionar() {
 }
 function resultados() {
   const b = busca, e = b.edicoes || [];
-  const partes = [b.erro && `<p class="erro">${esc(b.erro)}</p>`, b.aviso && `<p class="fraco pequeno">${esc(b.aviso)}</p>`];
+  const partes = [b.erro && `<p class="erro">${esc(b.erro)}</p>`, b.incompleta && !b.carregando && !b.erro && '<p class="erro">O Open Library falhou em parte da busca, então pode faltar algum livro. Toque em Buscar edições para tentar de novo.</p>', b.aviso && `<p class="fraco pequeno">${esc(b.aviso)}</p>`];
   if (e.length) partes.push(`<h2>Escolha a edição</h2><ul class="lista">${e.slice(0, b.mostrar).map((x, i) => `<li><button class="edicao" data-acao="escolher" data-n="${i}">${capa(x)}<span class="cresce"><h3>${esc(x.titulo)}</h3><span class="pequeno">${esc(x.autor)}</span><br><span class="fraco pequeno num">${esc([x.editora || 'Editora não informada', x.ano || 'ano não informado', x.paginas ? pgs(x.paginas) : 'páginas não informadas', IDIOMAS[x.idioma]].filter(Boolean).join(', '))}</span></span></button></li>`).join('')}</ul>`);
   if (b.carregando) partes.push('<p class="vazio">Buscando edições…</p>');
   else {
     if (e.length > b.mostrar) partes.push('<button class="btn cheio" data-acao="mais-edicoes">Mostrar mais edições</button>');
-    if (b.obras.length) partes.push('<button class="btn cheio" data-acao="mais-obras">Buscar em outros livros parecidos</button>');
-    if (b.edicoes && !e.length && !b.erro) partes.push('<div class="vazio"><h2>Nenhuma edição encontrada</h2><p>Confira a grafia, tente só o título ou cadastre à mão.</p></div>');
+    if (b.obras.length) partes.push('<button class="btn cheio" data-acao="mais-obras">Procurar mais resultados</button>');
+    if (b.edicoes && !e.length && !b.erro && !b.incompleta) partes.push('<div class="vazio"><h2>Nenhuma edição encontrada</h2><p>Confira a grafia ou tente o título original, se for tradução. Edições brasileiras às vezes só existem no Google Books, que você liga em Ajustes.</p><button class="btn" data-acao="manual">Cadastrar à mão</button></div>');
   }
   const h = partes.filter(Boolean).join('');
   return h ? `<section class="pilha">${h}</section>` : '';
@@ -237,13 +237,13 @@ const semRede = 'Você está sem internet. A busca volta quando houver conexão;
 
 async function buscar(titulo, autor) {
   const vez = ++busca.vez;
-  Object.assign(busca, { titulo, autor, edicoes: null, obras: [], mostrar: 20, erro: '', aviso: '', carregando: false });
+  Object.assign(busca, { titulo, autor, edicoes: null, obras: [], mostrar: 20, erro: '', aviso: '', carregando: false, incompleta: false });
   if (!titulo && !autor) busca.erro = 'Escreva o título ou o autor.';
   else if (!navigator.onLine) busca.erro = semRede;
   if (busca.erro) return pintarBusca();
   busca.carregando = true; pintarBusca();
   const juntar = (l) => { if (vez !== busca.vez) return; busca.edicoes = B.ordenarEdicoes([...(busca.edicoes || []), ...l], titulo); pintarBusca(); };
-  const ol = (async () => { const o = await B.obrasOL(titulo, autor); if (vez !== busca.vez) return; busca.obras = o; await carregarObras(3, juntar); })();
+  const ol = (async () => { const o = await B.obrasOL(titulo, autor); if (vez !== busca.vez) return; busca.obras = o.obras; busca.incompleta = o.incompleta; do await carregarObras(3, juntar); while (vez === busca.vez && !busca.edicoes?.length && busca.obras.length > 0); })();
   const gb = B.volumesGoogle(titulo, autor, cfg.chaveGoogle).then(juntar);
   const [a, g] = await Promise.allSettled([ol, gb]);
   if (vez !== busca.vez) return;
@@ -254,7 +254,8 @@ async function buscar(titulo, autor) {
   pintarBusca();
 }
 async function carregarObras(n, juntar) {
-  const r = await Promise.allSettled(busca.obras.splice(0, n).map(async (o) => juntar(await B.edicoesOL(o))));
+  const r = await Promise.allSettled(busca.obras.splice(0, n).map(async (o) => { const e = await B.edicoesOL(o); if (B.combina(o, e, busca.titulo, busca.autor)) juntar(e); }));
+  if (r.some((x) => x.status === 'rejected')) busca.incompleta = true;
   if (r.length && r.every((x) => x.status === 'rejected')) throw r[0].reason;
 }
 

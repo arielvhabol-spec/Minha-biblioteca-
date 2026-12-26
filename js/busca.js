@@ -2,7 +2,20 @@
 import { semAcento } from './logica.js';
 const OL = 'https://openlibrary.org', GB = 'https://www.googleapis.com/books/v1/volumes';
 
+// O Open Library derruba conexões simultâneas: as consultas a ele vão uma de cada vez.
+let fila = Promise.resolve();
+const naFila = (fn) => { const r = fila.then(fn); fila = r.catch(() => {}); return r; };
+/** Se a consulta falhar por instabilidade, espera um pouco e tenta de novo, até 3 vezes. */
 async function json(url, ms = 20000) {
+  for (let i = 0; ; i++) {
+    try { return await (url.startsWith(OL) ? naFila(() => pedir(url, ms)) : pedir(url, ms)); } catch (e) {
+      const passageiro = e.name !== 'AbortError' && (!e.status || e.status === 429 || e.status >= 500);
+      if (i >= 2 || !passageiro || !url.startsWith(OL) || !navigator.onLine) throw e;
+      await new Promise((ok) => setTimeout(ok, 900 * (i + 1) + Math.random() * 500));
+    }
+  }
+}
+async function pedir(url, ms) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
   try {
     const r = await fetch(url, { signal: c.signal });
@@ -65,10 +78,20 @@ function edicaoOL(e, obra) {
 export function pontuarObra(o, titulo, autor) {
   const t = semAcento(titulo), ot = semAcento(o.title), a = semAcento(autor);
   let p = Math.log2(1 + (o.edition_count || 1));
-  if (t && ot === t) p += 3; else if (t && ot.includes(t)) p += 1;
-  if (a && (o.author_name || []).some((n) => a.split(/\s+/).every((x) => semAcento(n).includes(x)))) p += 4;
+  if (t && ot === t) p += 10; else if (t && ot.includes(t)) p += 6;
+  if (a && (o.author_name || []).some((n) => a.split(/\s+/).every((x) => semAcento(n).includes(x)))) p += 10;
   if (/^(resumo|resumen|summary|analise|analysis|study guide)\b/.test(ot)) p -= 3;
   return p;
+}
+const VAZIAS = new Set('a o as os um uma de do da dos das e em no na the of an and el la los las del le les'.split(' '));
+const palavras = (s) => semAcento(s).split(/[^\p{L}\p{N}]+/u).filter((x) => x && !VAZIAS.has(x));
+/** A busca ampla do Open Library procura até no texto dos livros; aqui fica só o que combina com título ou autor. */
+export function combina(obra, edicoes, titulo, autor) {
+  const t = palavras(titulo), a = palavras(autor);
+  const contem = (texto, ps) => { const x = palavras(texto); return ps.length > 0 && ps.every((p) => x.includes(p)); };
+  const porAutor = (obra.author_name || []).some((n) => contem(n, a));
+  if (!t.length) return a.length ? porAutor : true;
+  return porAutor || [obra, ...edicoes].some((e) => contem(e.title || e.titulo, t));
 }
 export async function obrasOL(titulo, autor) {
   const f = 'fields=key,title,author_name,edition_count&limit=10';
@@ -80,8 +103,9 @@ export async function obrasOL(titulo, autor) {
     json(`${OL}/search.json?${new URLSearchParams({ q: `${titulo} ${autor}`.trim() })}&${f}`),
   ]);
   if (r.every((x) => x.status === 'rejected')) throw r[0].reason;
+  const incompleta = r.some((x) => x.status === 'rejected');
   const m = new Map(r.flatMap((x) => x.value?.docs || []).map((d) => [d.key, d]));
-  return [...m.values()].sort((a, b) => pontuarObra(b, titulo, autor) - pontuarObra(a, titulo, autor));
+  return { incompleta, obras: [...m.values()].sort((a, b) => pontuarObra(b, titulo, autor) - pontuarObra(a, titulo, autor)) };
 }
 export async function edicoesOL(obra) {
   const d = await json(`${OL}${obra.key}/editions.json?limit=200`);

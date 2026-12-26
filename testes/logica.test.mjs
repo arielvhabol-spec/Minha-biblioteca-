@@ -82,6 +82,17 @@ test('dados perigosos são limpos', () => {
 test('capítulos preservam marcados', () => {
   a.deepEqual(L.capitulosDoTexto(' Novo\n\nUm\nDois', [{ t: 'Um', ok: true }, { t: 'Dois', ok: false }]).map((c) => c.ok), [false, true, false]);
 });
+test('busca descarta resultados sem relação', () => {
+  const c = (t, a, ed, q, qa) => B.combina({ title: t, author_name: a }, ed, q, qa);
+  a.equal(c('Puritanos', undefined, [{ titulo: 'Puritanos' }], 'A mente do assassino', 'Richard Taylor'), false);
+  a.equal(c('Mind of a Murderer', ['Richard Taylor'], [], 'A mente do assassino', 'Richard Taylor'), true);
+  a.equal(c('Atomic Habits', ['James Clear'], [{ titulo: 'Hábitos Atômicos: um método' }], 'habitos atomicos', ''), true);
+  a.equal(c('Dom Casmurro', ['Machado de Assis'], [], '', 'machado de assis'), true); a.equal(c('Mateus', undefined, [], '', 'taylor'), false);
+});
+test('livro certo vem antes de obras famosas sem relação', () => {
+  const n = (t, a, e) => B.pontuarObra({ title: t, author_name: [a], edition_count: e }, 'Mind of a murderer', 'Richard Taylor');
+  a.ok(n('Mind of a Murderer', 'Richard Taylor', 1) > n('Hamlet', 'William Shakespeare', 2500));
+});
 test('classificação não inventa', () => {
   a.deepEqual(B.classificar([]), { tipo: '', genero: '' }); a.equal(B.classificar(['Fiction', 'Fantasy']).genero, 'Fantasia');
   a.equal(B.classificar(['Nonfiction']).tipo, 'nao-ficcao'); a.equal(B.classificar(['Rio de Janeiro']).tipo, '');
